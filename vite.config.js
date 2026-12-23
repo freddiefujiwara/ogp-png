@@ -10,7 +10,15 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
-      exclude: ['main.js', 'src/main.js', 'dist/**', 'vite.config.js']
+      include: ['src/**/*.{js,vue}'],
+      all: true,
+      exclude: ['src/**/__tests__/**'],
+      thresholds: {
+        lines: 100,
+        functions: 100,
+        branches: 100,
+        statements: 100
+      }
     }
   },
 })
