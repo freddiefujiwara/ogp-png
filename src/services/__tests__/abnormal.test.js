@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { truncateToWeightedLength, replaceNewlines } from '../textUtils'
-import { fetchOgpImage } from '../api'
+import { fetchOgpImageUrl } from '../api'
 
 // Abnormal-case tests: deformed inputs reaching the text-shaping layer.
 // The title text is typed/pasted by the user (arbitrary Unicode) and the
@@ -113,7 +113,7 @@ describe('replaceNewlines (abnormal inputs)', () => {
   })
 })
 
-describe('fetchOgpImage (abnormal inputs)', () => {
+describe('fetchOgpImageUrl (abnormal inputs)', () => {
   const mockFetch = vi.fn()
 
   beforeEach(() => {
@@ -124,10 +124,10 @@ describe('fetchOgpImage (abnormal inputs)', () => {
   it('encodes Japanese text and emoji into the request URL', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
-      json: () => Promise.resolve({ png: 'base64data' })
+      json: () => Promise.resolve({ url: 'https://export.test/one' })
     })
 
-    await fetchOgpImage('タイトル 🎉')
+    await fetchOgpImageUrl('タイトル 🎉')
     expect(mockFetch).toHaveBeenCalledWith(
       expect.stringContaining(`t=${encodeURIComponent('タイトル 🎉')}`)
     )

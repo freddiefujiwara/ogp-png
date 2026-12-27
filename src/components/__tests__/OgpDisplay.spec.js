@@ -21,23 +21,23 @@ describe('OgpDisplay.vue', () => {
     expect(wrapper.find('.error').text()).toBe('Failed message')
   })
 
-  it('renders image and download button', () => {
+  it('renders the image from its URL and the download button', () => {
     const wrapper = mount(OgpDisplay, {
       props: {
-        imageData: 'test-data',
+        imageUrl: 'blob:test-image',
         isLoading: false
       }
     })
     const img = wrapper.find('img')
     expect(img.exists()).toBe(true)
-    expect(img.attributes('src')).toBe('data:image/png;base64,test-data')
+    expect(img.attributes('src')).toBe('blob:test-image')
     expect(wrapper.find('.download-btn').exists()).toBe(true)
   })
 
   it('emits download on button click', async () => {
     const wrapper = mount(OgpDisplay, {
       props: {
-        imageData: 'test-data',
+        imageUrl: 'blob:test-image',
         isLoading: false
       }
     })
@@ -48,7 +48,7 @@ describe('OgpDisplay.vue', () => {
   it('does not render image if loading', () => {
     const wrapper = mount(OgpDisplay, {
       props: {
-        imageData: 'test-data',
+        imageUrl: 'blob:test-image',
         isLoading: true
       }
     })
