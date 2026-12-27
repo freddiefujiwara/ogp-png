@@ -1,6 +1,7 @@
-// Browser delivery is separate from image generation. Read the current image
-// again if an attempted native share falls back to a link download.
-export function createImageDelivery(readImageData) {
+// Browser delivery is separate from image generation. The image is the
+// PNG blob fetched from the generator's export URL, so both sharing and
+// the link download work straight from those bytes.
+export function createImageDelivery(readImageBlob) {
   const isShareSupported = () => {
     if (typeof navigator === 'undefined') return false
 
@@ -11,23 +12,12 @@ export function createImageDelivery(readImageData) {
     return isMobileDevice && typeof navigator.share === 'function'
   }
 
-  const base64ToBlob = (base64, type) => {
-    const byteCharacters = atob(base64)
-    const byteNumbers = new Array(byteCharacters.length)
-
-    for (let i = 0; i < byteCharacters.length; i += 1) {
-      byteNumbers[i] = byteCharacters.charCodeAt(i)
-    }
-
-    return new Blob([new Uint8Array(byteNumbers)], { type })
-  }
-
   const downloadImage = async (filename = 'ogp-image.png') => {
-    if (!readImageData()) return
+    const blob = readImageBlob()
+    if (!blob) return
 
     if (isShareSupported()) {
       try {
-        const blob = base64ToBlob(readImageData(), 'image/png')
         const shareFiles = [new File([blob], filename, { type: 'image/png' })]
 
         const canShareFiles =
@@ -48,12 +38,14 @@ export function createImageDelivery(readImageData) {
       }
     }
 
+    const objectUrl = URL.createObjectURL(blob)
     const link = document.createElement('a')
-    link.href = `data:image/png;base64,${readImageData()}`
+    link.href = objectUrl
     link.download = filename
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
+    URL.revokeObjectURL(objectUrl)
   }
 
   return { downloadImage, isShareSupported }

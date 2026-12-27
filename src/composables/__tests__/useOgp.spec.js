@@ -1,79 +1,119 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useOgp } from '../useOgp'
 import * as api from '../../services/api'
 
 vi.mock('../../services/api')
 
+const pngBlob = () => new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' })
+
 describe('useOgp composable', () => {
+  let created
+  let revoked
+
   beforeEach(() => {
     vi.clearAllMocks()
+    created = []
+    revoked = []
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      const url = `blob:mock-${created.length + 1}`
+      created.push({ url, blob })
+      return url
+    })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => {
+      revoked.push(url)
+    })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
   it('initializes with default values', () => {
-    const { inputText, isLoading, imageData, error } = useOgp()
+    const { inputText, isLoading, imageUrl, error } = useOgp()
     expect(inputText.value).toBe('')
     expect(isLoading.value).toBe(false)
-    expect(imageData.value).toBe(null)
+    expect(imageUrl.value).toBe(null)
     expect(error.value).toBe(null)
   })
 
-  it('generateImage sets imageData on success', async () => {
-    const { inputText, imageData, generateImage, isLoading } = useOgp()
+  it('generateImage shows the blob fetched from the export URL', async () => {
+    const { inputText, imageUrl, generateImage, isLoading } = useOgp()
     inputText.value = 'hello'
-    api.fetchOgpImage.mockResolvedValueOnce({ png: 'test-image' })
+    const blob = pngBlob()
+    api.fetchOgpImageUrl.mockResolvedValueOnce('https://export.test/one')
+    api.fetchImageBlob.mockResolvedValueOnce(blob)
 
     const promise = generateImage()
     expect(isLoading.value).toBe(true)
     await promise
 
-    expect(imageData.value).toBe('test-image')
+    expect(api.fetchOgpImageUrl).toHaveBeenCalledWith('hello')
+    expect(api.fetchImageBlob).toHaveBeenCalledWith('https://export.test/one')
+    expect(created).toEqual([{ url: 'blob:mock-1', blob }])
+    expect(imageUrl.value).toBe('blob:mock-1')
     expect(isLoading.value).toBe(false)
-    expect(api.fetchOgpImage).toHaveBeenCalledWith('hello')
+  })
+
+  it('generateImage drops the previous object URL before showing a new image', async () => {
+    const { inputText, imageUrl, generateImage } = useOgp()
+    inputText.value = 'hello'
+    api.fetchOgpImageUrl.mockResolvedValue('https://export.test/one')
+    api.fetchImageBlob.mockResolvedValue(pngBlob())
+
+    await generateImage()
+    await generateImage()
+
+    expect(revoked).toEqual(['blob:mock-1'])
+    expect(imageUrl.value).toBe('blob:mock-2')
   })
 
   it('generateImage truncates ASCII text to 66 characters', async () => {
     const { inputText, generateImage } = useOgp()
-    const longText = 'a'.repeat(100)
-    inputText.value = longText
-    api.fetchOgpImage.mockResolvedValueOnce({ png: 'test-image' })
+    inputText.value = 'a'.repeat(100)
+    api.fetchOgpImageUrl.mockResolvedValueOnce('https://export.test/one')
+    api.fetchImageBlob.mockResolvedValueOnce(pngBlob())
 
     await generateImage()
 
-    expect(api.fetchOgpImage).toHaveBeenCalledWith('a'.repeat(66))
+    expect(api.fetchOgpImageUrl).toHaveBeenCalledWith('a'.repeat(66))
   })
 
   it('generateImage truncates full-width text to 40 characters', async () => {
     const { inputText, generateImage } = useOgp()
-    const longText = 'あ'.repeat(50)
-    inputText.value = longText
-    api.fetchOgpImage.mockResolvedValueOnce({ png: 'test-image' })
+    inputText.value = 'あ'.repeat(50)
+    api.fetchOgpImageUrl.mockResolvedValueOnce('https://export.test/one')
+    api.fetchImageBlob.mockResolvedValueOnce(pngBlob())
 
     await generateImage()
 
-    expect(api.fetchOgpImage).toHaveBeenCalledWith('あ'.repeat(40))
+    expect(api.fetchOgpImageUrl).toHaveBeenCalledWith('あ'.repeat(40))
   })
 
   it('generateImage does nothing if inputText is empty', async () => {
     const { inputText, generateImage } = useOgp()
     inputText.value = '  '
     await generateImage()
-    expect(api.fetchOgpImage).not.toHaveBeenCalled()
+    expect(api.fetchOgpImageUrl).not.toHaveBeenCalled()
   })
 
   it('generateImage sets error on failure', async () => {
-    const { inputText, error, generateImage } = useOgp()
+    const { inputText, imageUrl, error, generateImage } = useOgp()
     inputText.value = 'hello'
-    api.fetchOgpImage.mockRejectedValueOnce(new Error('API Error'))
+    api.fetchOgpImageUrl.mockRejectedValueOnce(new Error('API Error'))
 
     await generateImage()
 
     expect(error.value).toBe('Failed to create image. Please try again.')
-    expect(api.fetchOgpImage).toHaveBeenCalled()
+    expect(imageUrl.value).toBe(null)
+    expect(api.fetchOgpImageUrl).toHaveBeenCalled()
   })
 
-  it('downloadImage creates a link and clicks it', async () => {
-    const { imageData, downloadImage } = useOgp()
-    imageData.value = 'test-data'
+  it('downloadImage creates a link to the image blob and clicks it', async () => {
+    const { inputText, generateImage, downloadImage } = useOgp()
+    inputText.value = 'hello'
+    api.fetchOgpImageUrl.mockResolvedValueOnce('https://export.test/one')
+    api.fetchImageBlob.mockResolvedValueOnce(pngBlob())
+    await generateImage()
 
     const link = {
       href: '',
@@ -87,18 +127,19 @@ describe('useOgp composable', () => {
     await downloadImage('test.png')
 
     expect(createElementSpy).toHaveBeenCalledWith('a')
-    expect(link.href).toBe('data:image/png;base64,test-data')
+    expect(link.href).toBe('blob:mock-2')
     expect(link.download).toBe('test.png')
     expect(appendChildSpy).toHaveBeenCalledWith(link)
     expect(link.click).toHaveBeenCalled()
     expect(removeChildSpy).toHaveBeenCalledWith(link)
+    expect(revoked).toEqual(['blob:mock-2'])
 
     createElementSpy.mockRestore()
     appendChildSpy.mockRestore()
     removeChildSpy.mockRestore()
   })
 
-  it('downloadImage does nothing if no imageData', async () => {
+  it('downloadImage does nothing if there is no image', async () => {
     const { downloadImage } = useOgp()
     const createElementSpy = vi.spyOn(document, 'createElement')
     await downloadImage()

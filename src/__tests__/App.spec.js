@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import App from '../App.vue'
 import * as api from '../services/api'
@@ -8,6 +8,12 @@ vi.mock('../services/api')
 describe('App.vue integration', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:app-image')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
   it('renders all main components', () => {
@@ -18,8 +24,10 @@ describe('App.vue integration', () => {
   })
 
   it('completes the full flow: input -> create -> display -> download', async () => {
-    const base64Data = 'test-data'
-    api.fetchOgpImage.mockResolvedValueOnce({ png: base64Data })
+    api.fetchOgpImageUrl.mockResolvedValueOnce('https://export.test/one')
+    api.fetchImageBlob.mockResolvedValueOnce(
+      new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' })
+    )
 
     const wrapper = mount(App)
 
@@ -37,7 +45,7 @@ describe('App.vue integration', () => {
     })
 
     const img = wrapper.find('img')
-    expect(img.attributes('src')).toBe(`data:image/png;base64,${base64Data}`)
+    expect(img.attributes('src')).toBe('blob:app-image')
 
     // Download
     const downloadButton = wrapper.find('.download-btn')

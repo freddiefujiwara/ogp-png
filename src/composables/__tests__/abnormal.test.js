@@ -4,57 +4,53 @@ import * as api from '../../services/api'
 
 vi.mock('../../services/api')
 
-// Abnormal-case tests for the composable boundary: the GAS /exec response
-// is input from outside, so a deformed JSON body must land in the error
-// state instead of silently blanking the result or wedging the flow.
+// Abnormal-case tests for the composable boundary: the GAS /exec answer
+// and the export URL it points at are input from outside, so a deformed
+// answer must land in the error state instead of silently blanking the
+// result or wedging the flow.
+
+const pngBlob = () => new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' })
+
+const stubObjectUrls = () => {
+  let count = 0
+  vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+    count += 1
+    return `blob:mock-${count}`
+  })
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+}
 
 describe('useOgp (abnormal inputs)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    stubObjectUrls()
   })
 
-  it('generateImage sets error when the response has no png', async () => {
-    const { inputText, imageData, error, generateImage } = useOgp()
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('generateImage sets error when the generator answer is unusable', async () => {
+    const { inputText, imageUrl, error, generateImage } = useOgp()
     inputText.value = 'hello'
-    api.fetchOgpImage.mockResolvedValueOnce({})
+    api.fetchOgpImageUrl.mockRejectedValueOnce(new Error('Invalid response from server'))
 
     await generateImage()
 
     expect(error.value).toBe('Failed to create image. Please try again.')
-    expect(imageData.value).toBe(null)
+    expect(imageUrl.value).toBe(null)
   })
 
-  it('generateImage sets error when png is a number', async () => {
-    const { inputText, imageData, error, generateImage } = useOgp()
+  it('generateImage sets error when the export URL returns no image', async () => {
+    const { inputText, imageUrl, error, generateImage } = useOgp()
     inputText.value = 'hello'
-    api.fetchOgpImage.mockResolvedValueOnce({ png: 12345 })
+    api.fetchOgpImageUrl.mockResolvedValueOnce('https://export.test/one')
+    api.fetchImageBlob.mockRejectedValueOnce(new Error('OGP image was empty'))
 
     await generateImage()
 
     expect(error.value).toBe('Failed to create image. Please try again.')
-    expect(imageData.value).toBe(null)
-  })
-
-  it('generateImage sets error when png is an object', async () => {
-    const { inputText, imageData, error, generateImage } = useOgp()
-    inputText.value = 'hello'
-    api.fetchOgpImage.mockResolvedValueOnce({ png: { base64: 'x' } })
-
-    await generateImage()
-
-    expect(error.value).toBe('Failed to create image. Please try again.')
-    expect(imageData.value).toBe(null)
-  })
-
-  it('generateImage sets error when the response itself is null', async () => {
-    const { inputText, imageData, error, generateImage } = useOgp()
-    inputText.value = 'hello'
-    api.fetchOgpImage.mockResolvedValueOnce(null)
-
-    await generateImage()
-
-    expect(error.value).toBe('Failed to create image. Please try again.')
-    expect(imageData.value).toBe(null)
+    expect(imageUrl.value).toBe(null)
   })
 
   it('generateImage ignores a non-string inputText instead of throwing', async () => {
@@ -62,7 +58,7 @@ describe('useOgp (abnormal inputs)', () => {
     inputText.value = 42
 
     await expect(generateImage()).resolves.not.toThrow()
-    expect(api.fetchOgpImage).not.toHaveBeenCalled()
+    expect(api.fetchOgpImageUrl).not.toHaveBeenCalled()
   })
 
   describe('downloadImage share fallback', () => {
@@ -70,6 +66,15 @@ describe('useOgp (abnormal inputs)', () => {
     let appendChildSpy
     let removeChildSpy
     let link
+
+    const generate = async () => {
+      const ogp = useOgp()
+      ogp.inputText.value = 'hello'
+      api.fetchOgpImageUrl.mockResolvedValueOnce('https://export.test/one')
+      api.fetchImageBlob.mockResolvedValueOnce(pngBlob())
+      await ogp.generateImage()
+      return ogp
+    }
 
     beforeEach(() => {
       // Pretend to be a mobile device with Web Share support.
@@ -102,8 +107,7 @@ describe('useOgp (abnormal inputs)', () => {
     })
 
     it('does not download when sharing is cancelled', async () => {
-      const { imageData, downloadImage } = useOgp()
-      imageData.value = btoa('test image')
+      const { downloadImage } = await generate()
       window.navigator.share.mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'))
 
       await downloadImage()
@@ -114,8 +118,7 @@ describe('useOgp (abnormal inputs)', () => {
     })
 
     it('still downloads after a non-abort share failure', async () => {
-      const { imageData, downloadImage } = useOgp()
-      imageData.value = btoa('test image')
+      const { downloadImage } = await generate()
       window.navigator.share.mockRejectedValueOnce(new DOMException('Failed', 'DataError'))
 
       await downloadImage('fallback.png')
@@ -123,17 +126,17 @@ describe('useOgp (abnormal inputs)', () => {
       expect(window.navigator.share).toHaveBeenCalledOnce()
       expect(link.click).toHaveBeenCalledOnce()
       expect(link.download).toBe('fallback.png')
+      expect(link.href).toMatch(/^blob:/)
     })
 
-    it('falls back to a link download when the image data is not valid base64', async () => {
-      const { imageData, downloadImage } = useOgp()
-      imageData.value = '!!!not-base64!!!'
+    it('downloads when the platform refuses to share the file', async () => {
+      const { downloadImage } = await generate()
+      window.navigator.canShare.mockReturnValue(false)
 
-      // atob() throws on this payload; the share path must not wedge the
-      // download — the plain link download is the documented fallback.
-      await expect(downloadImage()).resolves.not.toThrow()
-      expect(link.click).toHaveBeenCalled()
-      expect(link.href).toBe('data:image/png;base64,!!!not-base64!!!')
+      await downloadImage()
+
+      expect(window.navigator.share).not.toHaveBeenCalled()
+      expect(link.click).toHaveBeenCalledOnce()
     })
   })
 })

@@ -1,6 +1,6 @@
 <script setup>
 const props = defineProps({
-  imageData: String,
+  imageUrl: String,
   isLoading: Boolean,
   error: String,
   actionLabel: String
@@ -19,8 +19,8 @@ defineEmits(['download'])
       <p>{{ error }}</p>
     </div>
 
-    <div v-if="imageData && !isLoading" class="result-section">
-      <img :src="'data:image/png;base64,' + imageData" alt="Generated OGP Image" />
+    <div v-if="imageUrl && !isLoading" class="result-section">
+      <img :src="imageUrl" alt="Generated OGP Image" />
       <button @click="$emit('download')" class="download-btn">
         {{ props.actionLabel || 'Download PNG' }}
       </button>

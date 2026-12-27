@@ -8,6 +8,8 @@ vi.mock('../services/api')
 describe('App.vue on a share-capable mobile device', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:shared-image')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
     Object.defineProperty(window.navigator, 'userAgentData', {
       value: { mobile: true },
       configurable: true
@@ -23,13 +25,17 @@ describe('App.vue on a share-capable mobile device', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     delete window.navigator.userAgentData
     delete window.navigator.share
     delete window.navigator.canShare
   })
 
   it('labels the action as Share PNG and shares without downloading', async () => {
-    api.fetchOgpImage.mockResolvedValueOnce({ png: btoa('test image') })
+    api.fetchOgpImageUrl.mockResolvedValueOnce('https://export.test/one')
+    api.fetchImageBlob.mockResolvedValueOnce(
+      new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' })
+    )
     const wrapper = mount(App)
 
     await wrapper.find('textarea').setValue('my ogp text')

@@ -8,7 +8,7 @@ import OgpDisplay from './components/OgpDisplay.vue'
 const {
   inputText,
   isLoading,
-  imageData,
+  imageUrl,
   error,
   generateImage,
   downloadImage,
@@ -32,7 +32,7 @@ const actionLabel = computed(() =>
       />
 
       <OgpDisplay
-        :image-data="imageData"
+        :image-url="imageUrl"
         :is-loading="isLoading"
         :error="error"
         :action-label="actionLabel"
